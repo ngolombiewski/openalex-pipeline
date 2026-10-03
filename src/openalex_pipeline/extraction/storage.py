@@ -87,10 +87,14 @@ def _atomic_write_json(path: Path, obj: object) -> None:
 
 
 def _read_json(path: Path) -> dict:
+    """Read a JSON object; invalid content is corruption, I/O errors propagate."""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise CorruptedState(f"could not read {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise CorruptedState(f"expected JSON object in {path}")
+    return data
 
 
 def _count_lines(path: Path) -> int:
@@ -140,6 +144,12 @@ def classify_year(root: Path, year: int, query: str) -> YearStatus:
     For any non-fresh year, the stored query is compared to ``query``:
     ``_META.query`` for IN_PROGRESS, ``_YEAR_REPORT.query`` for COMPLETE.
 
+    Resume documents require an explicit cursor (string or JSON null) and a
+    positive integer next_page, excluding booleans. Only explicit null means
+    finalization is pending. JSON documents must be objects; filesystem read
+    errors propagate unchanged. A page written before cursor advancement
+    remains a valid replay state.
+
     Returns:
         YearStatus. For IN_PROGRESS, ``cursor`` and ``next_page`` are populated
         from _CURSOR.json; ``cursor`` may be None (finalize-pending sub-state).
@@ -176,11 +186,13 @@ def classify_year(root: Path, year: int, query: str) -> YearStatus:
             )
         cursor_doc = _read_json(year_dir / _CURSOR_FILE)
         next_page = cursor_doc.get("next_page")
-        if not isinstance(next_page, int):
+        if type(next_page) is not int or next_page < 1:
             raise CorruptedState(
                 f"year {year}: _CURSOR.json next_page invalid: {next_page!r}"
             )
-        cursor = cursor_doc.get("cursor")
+        if "cursor" not in cursor_doc:
+            raise CorruptedState(f"year {year}: _CURSOR.json missing cursor")
+        cursor = cursor_doc["cursor"]
         if cursor is not None and not isinstance(cursor, str):
             raise CorruptedState(
                 f"year {year}: _CURSOR.json cursor invalid: {cursor!r}"

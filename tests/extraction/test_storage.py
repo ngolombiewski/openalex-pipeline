@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from openalex_pipeline.extraction import storage
+from openalex_pipeline.extraction.worker import process_year
 from openalex_pipeline.extraction.exceptions import CorruptedState, QueryMismatch
 from openalex_pipeline.extraction.models import YearReport, YearState
 from openalex_pipeline.extraction.storage import (
@@ -366,3 +368,108 @@ def test_read_year_report_returns_parsed_report(root: Path, query: str) -> None:
     assert report.records_fetched == 2
     assert report.page_count == 1
     assert report.count_mismatch is False
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"next_page": 2},
+        {"cursor": "next"},
+        *(
+            {"cursor": "next", "next_page": value}
+            for value in [True, False, 0, -1, 1.5, "2", None]
+        ),
+    ],
+)
+def test_invalid_resume_document_cannot_fetch_or_finalize(root, query, document):
+    initialize_year(root, 1980, query, meta_count=1)
+    write_page(root, 1980, [{"id": "W1"}], "next", 1)
+    directory = year_dir(root, 1980)
+    (directory / "_CURSOR.json").write_text(json.dumps(document))
+    before = {path.name: path.read_bytes() for path in directory.iterdir()}
+
+    def fetch(*args):
+        pytest.fail("invalid resume state must fail before fetching")
+
+    with pytest.raises(CorruptedState):
+        process_year(root, 1980, query, "test-key", fetch)
+
+    assert {path.name: path.read_bytes() for path in directory.iterdir()} == before
+
+
+@pytest.mark.parametrize("name", ["_META.json", "_CURSOR.json", "_YEAR_REPORT.json"])
+@pytest.mark.parametrize("payload", [b"[]", b"null", b"3", b'"text"', b"{", b"\xff"])
+def test_storage_rejects_non_object_or_malformed_json(root, query, name, payload):
+    initialize_year(root, 1980, query, meta_count=1)
+    write_page(root, 1980, [{"id": "W1"}], None, 1)
+    (year_dir(root, 1980) / name).write_bytes(payload)
+
+    with pytest.raises(CorruptedState):
+        classify_year(root, 1980, query)
+
+
+@pytest.mark.parametrize(
+    "error", [PermissionError("denied"), OSError("device failure")]
+)
+def test_storage_read_io_errors_propagate(root, query, monkeypatch, error):
+    initialize_year(root, 1980, query, meta_count=1)
+    write_page(root, 1980, [{"id": "W1"}], None, 1)
+
+    def fail_read(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(Path, "read_text", fail_read)
+    with pytest.raises(type(error)) as caught:
+        classify_year(root, 1980, query)
+    assert caught.value is error
+
+
+def test_real_worker_finalizes_explicit_null_without_fetch(root, query):
+    initialize_year(root, 1980, query, meta_count=1)
+    write_page(root, 1980, [{"id": "W1"}], None, 1)
+
+    def fetch(*args):
+        pytest.fail("explicit null must finalize without fetching")
+
+    outcome = process_year(root, 1980, query, "test-key", fetch)
+    assert outcome.report.records_fetched == 1
+    assert classify_year(root, 1980, query).state is YearState.COMPLETE
+
+
+@pytest.mark.parametrize("page_number", [1, 2])
+def test_real_worker_replays_page_after_cursor_write_failure(
+    root, query, monkeypatch, page_number
+):
+    initialize_year(root, 1980, query, meta_count=page_number)
+    if page_number == 2:
+        write_page(root, 1980, [{"id": "W1"}], "next", 1)
+    original = storage._atomic_write_json
+
+    def fail_cursor(path, obj):
+        if path.name == "_CURSOR.json":
+            raise OSError("interrupted cursor write")
+        original(path, obj)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "_atomic_write_json", fail_cursor)
+        with pytest.raises(OSError, match="interrupted cursor write"):
+            write_page(root, 1980, [{"id": "stale"}], None, page_number)
+
+    calls = []
+
+    def fetch(actual_query, cursor, api_key):
+        calls.append(cursor)
+        return [{"id": "replacement"}], None, page_number
+
+    outcome = process_year(root, 1980, query, "test-key", fetch)
+    assert calls == (["*"] if page_number == 1 else ["next"])
+    assert outcome.report.records_fetched == page_number
+    assert outcome.report.count_mismatch is False
+    records = [
+        json.loads(line)
+        for path in sorted(year_dir(root, 1980).glob("page-*.jsonl"))
+        for line in path.read_text().splitlines()
+    ]
+    assert records == ([{"id": "W1"}] if page_number == 2 else []) + [
+        {"id": "replacement"}
+    ]

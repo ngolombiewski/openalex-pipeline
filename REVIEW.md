@@ -155,6 +155,15 @@ zero-result years supported.
 
 **High; missing-cursor case reproduced.**
 
+**Implemented 2026-10-03.** Resume classification requires an explicit cursor
+and a positive integer page number excluding booleans. Storage JSON reads reject
+non-object or malformed content as `CorruptedState`; filesystem I/O errors
+propagate unchanged. Real-worker/storage tests assert invalid pointers leave
+files unchanged, explicit null still finalizes, and interrupted cursor writes
+allow first-page and later-page replay with replacement records. No additional
+page/pointer consistency rule or durability change was introduced. All 112
+extraction tests pass; targeted Ruff and Pyright checks pass.
+
 `src/openalex_pipeline/extraction/storage.py:177–192` reads `cursor` with `.get`.
 A missing key is interpreted as explicit JSON null, the finalize-pending signal.
 Replacing an in-progress cursor document with `{"next_page": 2}` caused
