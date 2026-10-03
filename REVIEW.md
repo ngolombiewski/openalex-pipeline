@@ -212,6 +212,20 @@ This is a small protocol correction, not a reason to add a state database.
 
 **High; dataflow confirmed and timestamp predicate reproduced.**
 
+**Implemented 2026-10-03.** Manifest validation now requires each configured
+year's timestamp to equal its live GCS timestamp. The sensor holds its shared
+local-data lock through both convergence and manifest reconciliation. Mismatches
+raise `UploadManifestInvalid` with a diagnostic directing a successful upload
+sweep to rebuild the derived manifest. A composition test runs real extraction
+storage, local Parquets, the upload runner, convergence and sensor predicates
+against an in-memory bucket: failed manifest publication is rejected, a later
+sweep repairs it without reuploading, and warehouse staleness uses the refreshed
+timestamps. Tests also cover per-year matching, reversed row order, older/newer
+disagreement, missing live timestamps and lock scope. All 90 orchestration/upload
+tests pass. Final verification across the R01/R02/R03/R05 fixes: all 328 Python
+tests pass, and full Ruff lint/format and Pyright checks pass. The shared lock
+still covers only cooperating local writers.
+
 `src/openalex_pipeline/orchestration/definitions.py:240–260` fetches live object
 timestamps for convergence, then discards their values for warehouse freshness
 and reads timestamps from the upload manifest instead. `cloud.py:41–88` checks

@@ -225,7 +225,12 @@ invalidate_refresh_year_schedule = ScheduleDefinition(
     default_status=DefaultSensorStatus.RUNNING,
 )
 def warehouse_staleness_sensor(context):
-    """Request one bounded-retry prod build per converged upload state."""
+    """Request one bounded-retry prod build per converged upload state.
+
+    Observe convergence and reconcile the upload manifest with live per-year
+    timestamps under one shared local-data lock. An inconsistent manifest
+    raises UploadManifestInvalid; it cannot establish warehouse freshness.
+    """
     if _warehouse_build_in_progress(context.instance):
         return SkipReason("warehouse_build already in progress")
 
@@ -246,9 +251,9 @@ def warehouse_staleness_sensor(context):
             gcs_updates,
         ):
             return SkipReason("local/GCS pipeline is not converged")
+        uploaded_at = cloud.upload_manifest_uploaded_at(bucket, gcs_updates)
 
     relations = dbt_model_relations(DBT_MANIFEST_PATH)
-    uploaded_at = cloud.upload_manifest_uploaded_at(bucket, cfg.years)
     relation_metadata = cloud.bq_relation_metadata_by_name(
         cfg.gcp_project,
         cfg.prod_dataset,

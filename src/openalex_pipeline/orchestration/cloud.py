@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from io import BytesIO
 
@@ -39,15 +39,21 @@ def gcs_updated_by_year(
 
 def upload_manifest_uploaded_at(
     bucket: storage.Bucket,
-    expected_years: Iterable[int],
+    gcs_updates: Mapping[int, datetime | None],
 ) -> list[datetime]:
-    """Return validated upload timestamps for exactly ``expected_years``.
+    """Return manifest timestamps matching the configured years' live metadata.
 
     A converged pipeline must have one well-typed, non-null row per configured
     year. Absence, Parquet parse failures, schema drift, or completeness errors
     raise ``UploadManifestInvalid``. Only GCS ``NotFound`` and diagnosed Parquet
     failures are relabeled; authentication, network, and unexpected SDK errors
     propagate untouched.
+
+    ``gcs_updates`` contains exactly the configured years, as returned by
+    ``gcs_updated_by_year``. Every manifest timestamp must equal its year's
+    non-null live timestamp; disagreement raises ``UploadManifestInvalid``.
+    The caller holds the shared local-data lock from listing through manifest
+    validation so cooperating local writers cannot change this observation.
     """
     blob = bucket.blob(MANIFEST_OBJECT_NAME)
     try:
@@ -75,7 +81,7 @@ def upload_manifest_uploaded_at(
     years = frame["publication_year"].to_list()
     if len(years) != len(set(years)):
         raise UploadManifestInvalid("upload manifest contains duplicate years")
-    expected = set(expected_years)
+    expected = set(gcs_updates)
     actual = set(years)
     if actual != expected:
         raise UploadManifestInvalid(
@@ -83,7 +89,15 @@ def upload_manifest_uploaded_at(
         )
     if frame["uploaded_at"].null_count() != 0:
         raise UploadManifestInvalid("upload manifest contains null uploaded_at values")
-    return frame["uploaded_at"].to_list()
+    uploaded_at = frame["uploaded_at"].to_list()
+    for year, timestamp in zip(years, uploaded_at, strict=True):
+        if timestamp != gcs_updates[year]:
+            raise UploadManifestInvalid(
+                f"year {year}: upload manifest timestamp {timestamp!r} != "
+                f"live GCS timestamp {gcs_updates[year]!r}; "
+                "a successful upload sweep must rebuild the manifest"
+            )
+    return uploaded_at
 
 
 def bq_relation_metadata_by_name(

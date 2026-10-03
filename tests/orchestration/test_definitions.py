@@ -355,3 +355,108 @@ def test_clean_checkout_import_prepares_prod_manifest(tmp_path: Path) -> None:
 
     assert completed.returncode == 0, completed.stderr
     assert (tmp_path / "dbt" / "target" / "manifest.json").exists()
+
+
+def test_sensor_rejects_failed_manifest_publication_then_uses_repaired_state(
+    tmp_path, monkeypatch
+):
+    from google.cloud import storage as gcs
+    from openalex_pipeline.extraction.runner import canonical_query
+    from openalex_pipeline.extraction.storage import (
+        initialize_year,
+        write_page,
+        finalize_year,
+    )
+    from openalex_pipeline.orchestration.exceptions import UploadManifestInvalid
+    from openalex_pipeline.upload import runner as upload_runner
+    from openalex_pipeline.upload.manifest import MANIFEST_OBJECT_NAME
+    from upload.conftest import FakeBucket, make_bronze_parquet
+
+    cfg = _config(tmp_path)
+    cfg.bronze_root.mkdir()
+    old = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    built = datetime(2026, 10, 2, tzinfo=timezone.utc)
+    new = datetime(2026, 10, 3, tzinfo=timezone.utc)
+    bucket = FakeBucket(upload_time=old)
+    for year in cfg.years:
+        query = canonical_query(cfg.settings.filter, year)
+        initialize_year(cfg.extract_root, year, query, meta_count=1)
+        write_page(cfg.extract_root, year, [{"id": f"W{year}"}], None, 1)
+        finalize_year(cfg.extract_root, year)
+        make_bronze_parquet(cfg.bronze_root, year, old.timestamp() - 1)
+    upload_runner.run(cfg.bronze_root, cast(gcs.Bucket, bucket))
+    manifest = bucket.blob(MANIFEST_OBJECT_NAME)
+    original_manifest = manifest.uploaded_bytes
+
+    bucket.upload_time = new
+    for year in cfg.years:
+        make_bronze_parquet(cfg.bronze_root, year, built.timestamp())
+
+    def fail_publication(*args, **kwargs):
+        raise OSError("manifest publication interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(manifest, "upload_from_string", fail_publication)
+        with pytest.raises(OSError, match="manifest publication interrupted"):
+            upload_runner.run(cfg.bronze_root, cast(gcs.Bucket, bucket))
+    assert manifest.uploaded_bytes == original_manifest
+
+    events = []
+    locked = False
+
+    @contextmanager
+    def lock(root, mode):
+        nonlocal locked
+        assert root == cfg.data_root
+        assert mode is LocalDataLockMode.SHARED_NONBLOCKING
+        locked = True
+        events.append("lock")
+        try:
+            yield True
+        finally:
+            locked = False
+            events.append("unlock")
+
+    def list_blobs(prefix):
+        assert locked
+        events.append("list")
+        return [blob for name, blob in bucket._blobs.items() if name.startswith(prefix)]
+
+    def download():
+        assert locked
+        events.append("manifest")
+        return manifest.uploaded_bytes
+
+    monkeypatch.setattr(bucket, "list_blobs", list_blobs, raising=False)
+    monkeypatch.setattr(manifest, "download_as_bytes", download, raising=False)
+    monkeypatch.setattr(definitions, "load_config", lambda: cfg)
+    monkeypatch.setattr(definitions, "local_data_lock", lock)
+    monkeypatch.setattr(definitions, "_warehouse_build_in_progress", lambda _: False)
+    monkeypatch.setattr(definitions.cloud, "bucket_from_name", lambda _: bucket)
+    monkeypatch.setattr(
+        definitions,
+        "dbt_model_relations",
+        lambda _: [DbtRelationSpec("stg_works", "table")],
+    )
+    monkeypatch.setattr(
+        definitions.cloud,
+        "bq_relation_metadata_by_name",
+        lambda *args: {"stg_works": WarehouseRelationMetadata(True, built)},
+    )
+    sensor = cast(Any, definitions.warehouse_staleness_sensor)._raw_fn
+    context = SimpleNamespace(instance=object())
+
+    with pytest.raises(UploadManifestInvalid, match="timestamp"):
+        sensor(context)
+    assert events == ["lock", "list", "manifest", "unlock"]
+
+    repaired = upload_runner.run(cfg.bronze_root, cast(gcs.Bucket, bucket))
+    assert all(not result.uploaded for result in repaired)
+    events.clear()
+    result = sensor(context)
+    assert isinstance(result, RunRequest)
+    assert result.run_key == f"warehouse_build:{new.isoformat()}"
+    assert events == ["lock", "list", "manifest", "unlock"]
+
+    built = new
+    assert isinstance(sensor(context), SkipReason)
