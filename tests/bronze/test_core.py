@@ -316,9 +316,20 @@ def test_ingest_pending_year_writes_nothing(extract_root, bronze_root):
 # --- empty-year path --------------------------------------------------------
 
 
-def test_zero_result_year_via_ingest_writes_empty_parquet(extract_root, bronze_root):
+@pytest.mark.parametrize("count_mismatch", [False, True])
+def test_zero_result_year_via_ingest_writes_empty_parquet(
+    extract_root, bronze_root, count_mismatch
+):
     # C17
-    make_extract_year(extract_root, 2002, empty=True)
+    make_extract_year(
+        extract_root,
+        2002,
+        empty=True,
+        report={
+            "expected_count": 7 if count_mismatch else 0,
+            "count_mismatch": count_mismatch,
+        },
+    )
 
     result = ingest_year(extract_root, bronze_root, 2002)
 
@@ -327,6 +338,34 @@ def test_zero_result_year_via_ingest_writes_empty_parquet(extract_root, bronze_r
     assert frame.schema == pl.Schema(BRONZE_SCHEMA)
     assert result.bronze_row_count == 0
     assert result.duplicate_id_count == 0
+    assert result.count_mismatch is count_mismatch
+    assert result.bronze_file_path == (bronze_root / "2002.parquet").resolve()
+    assert tmp_files(bronze_root) == []
+
+
+def test_truncated_single_page_raises_before_writing(extract_root, bronze_root):
+    year_dir = make_extract_year(
+        extract_root, 2002, records=[make_record(f"W{i}") for i in range(7)]
+    )
+    (year_dir / "page-0001.jsonl").write_bytes(b"")
+
+    with pytest.raises(IntegrityError, match="bronze_row_count 0 != records_fetched 7"):
+        ingest_year(extract_root, bronze_root, 2002)
+
+    assert not (bronze_root / "2002.parquet").exists()
+    assert tmp_files(bronze_root) == []
+
+
+@pytest.mark.parametrize("name", ["page-0002.jsonl", "page-1.jsonl"])
+def test_empty_single_page_requires_first_page_name(extract_root, bronze_root, name):
+    year_dir = make_extract_year(extract_root, 2002, empty=True)
+    (year_dir / "page-0001.jsonl").rename(year_dir / name)
+
+    with pytest.raises(CorruptedState):
+        ingest_year(extract_root, bronze_root, 2002)
+
+    assert not (bronze_root / "2002.parquet").exists()
+    assert tmp_files(bronze_root) == []
 
 
 def test_write_empty_year_directly(extract_root, bronze_root):

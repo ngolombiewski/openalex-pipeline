@@ -123,6 +123,14 @@ synthetic key and encoded-key variants. Do not merely suppress all diagnostics.
 
 **High; reproduced.**
 
+**Implemented 2026-10-03.** A zero-byte page must be the sole page and named
+`page-0001.jsonl`. Empty frames now pass through the same pre-write integrity
+checks and result construction as nonempty frames, rejecting report-count
+divergence before any Parquet write and forwarding `count_mismatch`. Regression
+tests reproduce a truncated seven-record page, reject invalid empty-page names,
+and preserve valid empty shards with either mismatch flag. All 102 bronze/upload
+tests pass; targeted Ruff and Pyright checks pass.
+
 `src/openalex_pipeline/bronze/core.py:166–178` treats any single zero-byte page
 as a zero-result year, writes the Parquet, and returns before reading the report
 or checking `records_fetched`. It also does not require `page-0001.jsonl` and

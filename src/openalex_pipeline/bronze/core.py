@@ -148,6 +148,10 @@ def ingest_year(extract_root: Path, bronze_root: Path, year: int) -> YearIngestR
     short-circuit; a READY year is read under BRONZE_SCHEMA, asserted, and
     written atomically.
 
+    A zero-byte page is valid only as the sole page, named page-0001.jsonl,
+    with records_fetched == 0 in the completion report. Empty and nonempty
+    shards both validate counts before writing and forward count_mismatch.
+
     Raises:
         IntegrityError: a null `id`, or bronze_row_count != records_fetched.
         CorruptedState: classification ambiguity, a disallowed zero-byte page
@@ -165,29 +169,23 @@ def ingest_year(extract_root: Path, bronze_root: Path, year: int) -> YearIngestR
     pages = _page_files(extract_root, year)
     empty_pages = [page for page in pages if page.stat().st_size == 0]
     if empty_pages:
-        if len(pages) == 1:
-            # Zero-result extraction year: a single zero-byte page-0001.jsonl.
-            path = write_empty_year(bronze_root, year)
-            return YearIngestResult(
-                year,
-                state,
-                bronze_row_count=0,
-                duplicate_id_count=0,
-                bronze_file_path=path.resolve(),
+        if len(pages) != 1 or pages[0].name != "page-0001.jsonl":
+            raise CorruptedState(
+                f"year {year}: zero-byte page file(s) {[p.name for p in empty_pages]} "
+                "require a single page-0001.jsonl"
             )
-        raise CorruptedState(
-            f"year {year}: zero-byte page file(s) {[p.name for p in empty_pages]} "
-            "in a multi-page year -- not a state extraction can produce"
-        )
-
-    try:
-        frame = (
-            pl.scan_ndjson(pages, schema=BRONZE_SCHEMA)
-            .select(list(BRONZE_SCHEMA.keys()))
-            .collect()
-        )
-    except pl.exceptions.ComputeError as exc:
-        raise CorruptedState(f"year {year}: failed to read page files: {exc}") from exc
+        frame = pl.DataFrame(schema=BRONZE_SCHEMA)
+    else:
+        try:
+            frame = (
+                pl.scan_ndjson(pages, schema=BRONZE_SCHEMA)
+                .select(list(BRONZE_SCHEMA.keys()))
+                .collect()
+            )
+        except pl.exceptions.ComputeError as exc:
+            raise CorruptedState(
+                f"year {year}: failed to read page files: {exc}"
+            ) from exc
 
     # Integrity assertions over the frame, before any write.
     null_ids = frame.select(pl.col("id").is_null().sum()).item()
