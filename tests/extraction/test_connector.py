@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import inspect
+from io import StringIO
+import traceback
+from urllib.parse import quote, quote_plus
 
 import pytest
+import requests
 import responses
 
 from openalex_pipeline.extraction import connector
@@ -204,3 +208,70 @@ def test_fetch_page_raises_retry_exhausted_after_max_retries_of_5xx() -> None:
         fetch_page(QUERY, "*", API_KEY)
 
     assert len(responses.calls) == connector._MAX_RETRIES
+
+
+@pytest.mark.parametrize("error_type", [requests.ConnectionError, requests.Timeout])
+@pytest.mark.parametrize("recover", [False, True])
+def test_network_diagnostics_exclude_credentials(
+    monkeypatch: pytest.MonkeyPatch, error_type: type[Exception], recover: bool
+) -> None:
+    secret = "SYNTHETIC key/+?=&"
+    echoed = f"{secret} {quote(secret, safe='')} {quote_plus(secret)}"
+    calls = 0
+    sleeps: list[float] = []
+    logs = StringIO()
+
+    def get(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if recover and calls == 3:
+            response = requests.Response()
+            response.status_code = 200
+            response._content = b'{"meta":{"count":0},"results":[]}'
+            return response
+        raise error_type(f"failed URL {URL}?api_key={echoed}")
+
+    monkeypatch.setattr(connector.requests, "get", get)
+    monkeypatch.setattr(connector, "sleep", sleeps.append)
+    sink = connector.logger.add(logs, format="{message}")
+    connector.logger.enable("openalex_pipeline.extraction")
+    try:
+        if recover:
+            assert fetch_page(QUERY, "*", secret) == ([], None, 0)
+            diagnostic = logs.getvalue()
+            assert calls == 3
+            assert sleeps == [1.0, 2.0]
+        else:
+            with pytest.raises(RetryExhausted) as caught:
+                fetch_page(QUERY, "*", secret)
+            diagnostic = logs.getvalue() + "".join(
+                traceback.format_exception(caught.value)
+            )
+            assert calls == 5
+            assert sleeps == [1.0, 2.0, 4.0, 8.0]
+            assert "exhausted 5 retries" in diagnostic
+        assert error_type.__name__ in diagnostic
+        assert "fetch attempt 1/5" in diagnostic
+        for value in (secret, quote(secret, safe=""), quote_plus(secret)):
+            assert value not in diagnostic
+    finally:
+        connector.logger.remove(sink)
+        connector.logger.disable("openalex_pipeline.extraction")
+
+
+@pytest.mark.parametrize("status", [200, 301, 400, 403, 429, 500])
+@responses.activate
+def test_response_diagnostics_exclude_echoed_credentials(status: int) -> None:
+    secret = "SYNTHETIC key/+?=&"
+    echoed = f"{secret} {quote(secret, safe='')} {quote_plus(secret)}"
+    responses.add(responses.GET, URL, body=echoed, status=status)
+
+    with pytest.raises(
+        (NonRetryableError, DailyLimitReached, RetryExhausted)
+    ) as caught:
+        fetch_page(QUERY, echoed, secret)
+
+    diagnostic = "".join(traceback.format_exception(caught.value))
+    assert str(status) in diagnostic
+    for value in (secret, quote(secret, safe=""), quote_plus(secret)):
+        assert value not in diagnostic

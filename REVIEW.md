@@ -92,6 +92,16 @@ or small. Reproductions used synthetic data and temporary directories only.
 
 **High; reproduced with a synthetic credential.**
 
+**Implemented 2026-10-03.** Connector diagnostics now retain network exception
+categories, HTTP statuses and retry counts without raw exception messages,
+response bodies or cursors. Malformed-response errors suppress the original
+exception in displayed tracebacks. Unexpected failures still propagate unchanged.
+Regression tests cover ConnectionError/Timeout exhaustion and recovery, raw and
+URL-encoded synthetic credentials, echoed error bodies, and displayed exception
+chains. All 80 extraction tests pass; targeted Ruff and Pyright checks pass.
+This fixes the production connector; the exploratory downloader observation
+below remains separate.
+
 `src/openalex_pipeline/extraction/connector.py:80` places `repr(exc)` into
 `last_failure`, then uses it in retry warnings and `RetryExhausted`. A Requests
 connection failure can include the request URL; this URL contains `api_key`.

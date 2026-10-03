@@ -60,12 +60,18 @@ def fetch_page(
     Raises:
         DailyLimitReached: HTTP 429. Clean daily stop; propagated untouched by
                            the worker and caught by the runner.
-        RetryExhausted:    HTTP 5xx or 403 still failing after ``MAX_RETRIES``
+        RetryExhausted:    Connection failures, timeouts, HTTP 5xx or 403
+                           still failing after ``MAX_RETRIES``
                            exponential-backoff attempts.
         NonRetryableError:       HTTP 301, 400, 404, or any other 4xx -- non-retryable.
 
     The connector raises only at fetch time; there is no in-flight on-disk
     state to clean up.
+
+    Known-failure diagnostics retain error categories, HTTP statuses and retry
+    counts only. Logs and displayed exception chains omit request URLs,
+    cursors, response bodies and original exception messages, which may echo
+    credentials. Unexpected failures propagate unchanged.
     """
     url = f"{_BASE_URL}/{query}"
     params = {"api_key": api_key, "cursor": cursor}
@@ -77,7 +83,7 @@ def fetch_page(
         try:
             response = requests.get(url, params=params, timeout=_TIMEOUT_SECONDS)
         except (requests.ConnectionError, requests.Timeout) as exc:
-            last_failure = f"network error: {exc!r}"
+            last_failure = f"network error: {type(exc).__name__}"
         else:
             status = response.status_code
             if status == 200:
@@ -95,17 +101,13 @@ def fetch_page(
                     )
                 except (ValueError, KeyError, TypeError) as exc:
                     raise NonRetryableError(
-                        f"malformed 200 response: {exc!r}; body={response.text[:200]!r}"
-                    ) from exc
+                        f"malformed 200 response: {type(exc).__name__}"
+                    ) from None
             if status == 429:
-                raise DailyLimitReached(
-                    f"HTTP 429 daily limit reached at cursor={cursor!r}"
-                )
+                raise DailyLimitReached("HTTP 429 daily limit reached")
             # 301 or any 4xx other than 403 -> non-retryable.
             if status == 301 or (400 <= status < 500 and status != 403):
-                raise NonRetryableError(
-                    f"HTTP {status} for cursor={cursor!r}: {response.text[:200]}"
-                )
+                raise NonRetryableError(f"HTTP {status}")
             # 403 or 5xx -> retryable. 403 is OpenAlex's burst rate-limit
             # response (verified empirically on sub-second bursts, and per the
             # API docs), not an auth failure -- backoff is the right treatment.
