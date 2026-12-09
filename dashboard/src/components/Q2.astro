@@ -21,11 +21,23 @@ const { firstYear, lastYear, firstMedian, lastMedian, lastShareLte5 } = q2Facts(
     <p>Citation age is the year a citation was recorded minus the cited work's publication year; same-year citations have age zero. In {firstYear}, the median citation to an <span class="swatch" style={`color:${GROUP_COLORS.ai}`}>AI</span> paper went to work {firstMedian.ai} years old, against {firstMedian.cv_pr} years for <span class="swatch" style={`color:${GROUP_COLORS.cv_pr}`}>CV/PR</span> and {firstMedian.rest_cs} for the <span class="swatch" style={`color:${GROUP_COLORS.rest_cs}`}>rest of CS</span>. By {lastYear} the median was {lastMedian.ai} years for all three.</p>
   </div>
 
-  <figure class="chart wide" aria-labelledby="q2-caption">
-    <div class="chart-canvas" id="q2-chart" role="img" aria-label={`Line chart of median citation age by citation year, ${firstYear} to ${lastYear}. ${CITED_GROUPS.map((g) => `${GROUP_LABELS[g]}: ${firstMedian[g]} years in ${firstYear}, ${lastMedian[g]} in ${lastYear}`).join("; ")}.`}>
-      <noscript><p>The chart needs JavaScript. Every plotted value is in the table below.</p></noscript>
+  <figure class="chart q2-figure" aria-labelledby="q2-caption">
+    <div class="q2-key" aria-label="Chart key">
+      <span><i class="q2-key-line" aria-hidden="true"></i> Median age</span>
+      <span><i class="q2-key-band" aria-hidden="true"></i> 25th–75th percentile range</span>
     </div>
-    <figcaption id="q2-caption">Median age, in years, of the work receiving each citation, by citation year, {firstYear}–{lastYear}. Groups are defined by the cited work's subfield: AI (1702), CV/PR (1707), and the rest of computer science. Markers differ by group: squares for AI, triangles for CV/PR, circles for the rest of CS.</figcaption>
+    <div class="q2-panels">
+      {CITED_GROUPS.map((g) => (
+        <div class="q2-panel" style={`--group-color: ${GROUP_COLORS[g]}`}>
+          <h3>{GROUP_LABELS[g]}</h3>
+          <p class="q2-panel-summary">Median: <strong>{firstMedian[g]} → {lastMedian[g]} years</strong></p>
+          <div class="chart-canvas q2-canvas" id={`q2-chart-${g}`} role="img" aria-label={`${GROUP_LABELS[g]} citation-weighted ages, ${firstYear}–${lastYear}. Median falls from ${firstMedian[g]} to ${lastMedian[g]} years. Shading shows the published 25th–75th percentile range; all annual quantiles are in the table below.`}>
+            <noscript><p>The chart needs JavaScript. Every plotted value is in the table below.</p></noscript>
+          </div>
+        </div>
+      ))}
+    </div>
+    <figcaption id="q2-caption">Age of work receiving citations, by citation year, {firstYear}–{lastYear}. All panels use the same scales. Lines and markers show medians; shading spans the 25th–75th percentiles of citation-weighted ages, not an uncertainty interval. Groups follow the cited work's subfield: AI (1702), CV/PR (1707), and the rest of computer science.</figcaption>
   </figure>
 
   <div class="column">
@@ -90,9 +102,15 @@ const { firstYear, lastYear, firstMedian, lastMedian, lastShareLte5 } = q2Facts(
 
 <script>
   import { mountQ2 } from "../charts/q2-chart.ts";
+  import { CITED_GROUPS } from "../data/snapshot.ts";
   import type { Q2Point } from "../sections/q2.ts";
 
   const data = document.getElementById("q2-data");
-  const container = document.getElementById("q2-chart");
-  if (data && container) mountQ2(container, JSON.parse(data.textContent ?? "[]") as Q2Point[]);
+  if (data) {
+    const points = JSON.parse(data.textContent ?? "[]") as Q2Point[];
+    for (const group of CITED_GROUPS) {
+      const container = document.getElementById(`q2-chart-${group}`);
+      if (container) mountQ2(container, points, group);
+    }
+  }
 </script>

@@ -1,8 +1,8 @@
 # Dashboard visual refresh proposal
 
-**Status: proposed, awaiting review.** Written 2026-10-03 against commit
-`e1494f9`. This document proposes presentation changes; it does not authorize
-implementation or publication.
+**Status: first pass implemented** (Q2 quartile panels, Q3 top-share bars, Q3
+observation timeline), folded into `docs/dashboard-spec.md`. Optional extensions
+A–C were not selected. Written 2026-10-03 against commit `e1494f9`.
 
 ## Purpose
 

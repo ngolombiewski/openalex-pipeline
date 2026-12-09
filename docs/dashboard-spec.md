@@ -206,17 +206,26 @@ Partial-year shares are provisional within-year ratios, not forecasts.
 
 ### Q2 — Citation attention has shifted toward younger work
 
-Render a directly labelled line chart of `median_citation_age` by
-`citation_year`, with AI, CV/PR, and rest of CS all visible. Preserve annual
-observations without smoothing. The intended baseline is 2012–2025: medians
+Render three directly labelled panels, one each for AI, CV/PR, and rest of CS.
+Each plots `median_citation_age` by `citation_year` over a shaded band from
+`p25_citation_age` to `p75_citation_age`. Preserve annual observations without
+smoothing. The intended baseline is 2012–2025: medians
 move from 8 to 5 years for AI, and 7 to 5 for the other two groups.
 
-Coincident series must remain identifiable: use distinct line patterns and
-nested marker shapes, drawing lines before markers. When all three end at the
-same median, state the shared value beside their direct labels. Do not jitter
-ages to separate groups. At narrow widths, use sparse, explicit year ticks
-including the first and last displayed years while retaining every annual
-observation.
+Use identical year and age domains in all panels. The age domain starts at
+zero and ends at the next even integer strictly above the largest displayed
+75th percentile, leaving headroom. Label the shading as a 25th–75th percentile
+range of citation-weighted ages, not an uncertainty interval. Discrete ages
+can place more than half the citation weight within those endpoints.
+
+Use the established group colours and marker shapes, direct panel headings,
+and first/last median labels. On wide screens place the panels in three columns
+within a figure up to 64rem wide; below 960px stack them with the same scales.
+At narrow widths use sparse explicit year ticks including first and last years
+while retaining every annual observation. Keep the median line clearly visible
+over the lightly shaded band and expose all three quantiles in hover details
+and the existing numerical table. The section's existing convergence claim and
+its checks remain in place.
 
 Show the latest year's `share_age_lte_5` as compact supporting values, not a
 second interactive chart. The reviewed baseline is 55.4% for AI, 57.2% for
@@ -261,6 +270,22 @@ shows the published display name.
 | `https://openalex.org/subfields/1710` | Information Systems | Information Systems |
 
 Explain that Gini increases toward 1 as citations become more unequal.
+
+Before the scatter, show a static observation timeline derived from the cohort
+and window: the publication year is excluded, and the next five calendar years
+are included. Label calendar years and ages explicitly. Keep its explanation
+available without JavaScript and distinguish exclusion with text and pattern.
+
+After the scatter and its qualification, show two supporting panels for AI and
+CV/PR with separate horizontal bars for `top1_share`, `top5_share`, and
+`top10_share`. Use a shared 0–100% scale and direct percentage labels. These
+are nested populations, so do not stack their bars. Use the existing fixed
+cohort/window rows and published measures, without recalculation. Undefined
+values get text and no numeric bar. Explain that cutoffs count all cohort
+papers, including uncited ones, while percentages measure their share of all
+subfield citations in the window. Retain the existing detailed-value table.
+The supporting graphics are static HTML/CSS and remain readable without
+JavaScript; panels stack on narrow screens.
 
 Keep both axes on the full 0–1 domain. Show percentage ticks with one decimal
 and Gini ticks with three decimals, reducing tick density where needed. Use

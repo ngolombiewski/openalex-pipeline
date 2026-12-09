@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 
 import { CITED_GROUPS, SnapshotDataError, selectQ2, type Snapshot } from "../src/data/snapshot.ts";
 import { percent } from "../src/format.ts";
-import { q2Facts, q2LabelOffsets, q2Points, type Q2Point } from "../src/sections/q2.ts";
+import { q2AgeDomain, q2Facts, q2Points } from "../src/sections/q2.ts";
 import { committedSnapshot } from "./fixtures.ts";
 
 function setMedian(snapshot: Snapshot, year: number, group: string, median: number): void {
@@ -17,24 +17,26 @@ function rejects(snapshot: Snapshot, message: RegExp): void {
   );
 }
 
-test("chart points carry exactly the table's rows and medians", () => {
+test("chart points carry exactly the table's rows and published quantiles", () => {
   const view = selectQ2(committedSnapshot());
   assert.deepEqual(
-    q2Points(view).map((p) => [p.year, p.group, p.median]),
-    view.map((r) => [r.citation_year, r.cited_group, r.median_citation_age]),
+    q2Points(view).map((p) => [p.year, p.group, p.p25, p.median, p.p75]),
+    view.map((r) => [r.citation_year, r.cited_group, r.p25_citation_age, r.median_citation_age, r.p75_citation_age]),
   );
   assert.equal(view.length, 14 * CITED_GROUPS.length);
 });
 
-describe("end-label offsets", () => {
-  const point = (group: Q2Point["group"], median: number): Q2Point => ({ year: 2025, group, median });
-
-  test("three tied groups spread around the shared value", () => {
-    assert.deepEqual(q2LabelOffsets([point("ai", 5), point("cv_pr", 5), point("rest_cs", 5)]), { ai: -1, cv_pr: 0, rest_cs: 1 });
+describe("shared age domain", () => {
+  test("starts at zero and covers every group's full band with headroom", () => {
+    const points = q2Points(selectQ2(committedSnapshot()));
+    assert.deepEqual(q2AgeDomain(points), [0, 18]);
+    assert.ok(points.every((p) => p.p75 < q2AgeDomain(points)[1]));
   });
 
-  test("distinct values keep their own position", () => {
-    assert.deepEqual(q2LabelOffsets([point("ai", 6), point("cv_pr", 5), point("rest_cs", 5)]), { ai: 0, cv_pr: -0.5, rest_cs: 0.5 });
+  test("a taller band in any group expands the shared domain", () => {
+    const points = q2Points(selectQ2(committedSnapshot()));
+    points.find((p) => p.group === "rest_cs")!.p75 = 22;
+    assert.deepEqual(q2AgeDomain(points), [0, 24]);
   });
 });
 

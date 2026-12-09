@@ -12,28 +12,26 @@ const FILE = "gold_citation_age_by_year.json";
 export interface Q2Point {
   year: number;
   group: CitedGroup;
+  p25: number;
   median: number;
-}
-
-/** The Q2 view as chart points, in the view's order (year, then group). */
-export function q2Points(view: CitationAgeRow[]): Q2Point[] {
-  return view.map((r) => ({ year: r.citation_year, group: r.cited_group, median: r.median_citation_age }));
+  p75: number;
 }
 
 /**
- * Vertical label offsets, in label steps, for the series' end labels:
- * groups ending on the same median are spread symmetrically around it, in
- * `CITED_GROUPS` order; a group with a distinct final median gets 0.
+ * The Q2 view as chart points, preserving each published p25, median and p75
+ * in the view's order (year, then group). No quantiles are recomputed.
+ * All panels use q2AgeDomain over the complete view, including when stacked.
  */
-export function q2LabelOffsets(points: Q2Point[]): Record<CitedGroup, number> {
-  const lastYear = Math.max(...points.map((p) => p.year));
-  const final = (group: CitedGroup) => points.find((p) => p.year === lastYear && p.group === group)!.median;
-  const offsets = {} as Record<CitedGroup, number>;
-  for (const group of CITED_GROUPS) {
-    const tied = CITED_GROUPS.filter((g) => final(g) === final(group));
-    offsets[group] = tied.indexOf(group) - (tied.length - 1) / 2;
-  }
-  return offsets;
+export function q2Points(view: CitationAgeRow[]): Q2Point[] {
+  return view.map((r) => ({ year: r.citation_year, group: r.cited_group, p25: r.p25_citation_age, median: r.median_citation_age, p75: r.p75_citation_age }));
+}
+
+/**
+ * Shared age domain for the nonempty validated Q2 view: zero through the next
+ * even integer strictly above its largest p75. Includes headroom for labels.
+ */
+export function q2AgeDomain(points: Q2Point[]): [number, number] {
+  return [0, (Math.floor(Math.max(...points.map((p) => p.p75)) / 2) + 1) * 2];
 }
 
 export interface Q2Facts {

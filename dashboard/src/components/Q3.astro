@@ -15,6 +15,17 @@ const { subfields, ai, cvPr, graphics } = q3Facts(snapshot);
 const firstYear = Q3_COHORT + 1;
 const lastYear = Q3_COHORT + Q3_WINDOW;
 const ratio = (value: number | null) => (value === null ? "undefined" : tableRatio(value));
+// Presentation only: published shares from the same fixed cell as the scatter.
+const topSharePanels = [
+  { label: "AI", color: GROUP_COLORS.ai, row: ai },
+  { label: "CV/PR", color: GROUP_COLORS.cv_pr, row: cvPr },
+];
+const topShareMetrics = [
+  { label: "Top 1%", key: "top1_share" },
+  { label: "Top 5%", key: "top5_share" },
+  { label: "Top 10%", key: "top10_share" },
+] as const;
+const observationYears = Array.from({ length: Q3_WINDOW }, (_, i) => ({ year: firstYear + i, age: i + 1 }));
 ---
 
 <section class="finding" id="concentration" aria-labelledby="concentration-heading">
@@ -25,6 +36,25 @@ const ratio = (value: number | null) => (value === null ? "undefined" : tableRat
     <p><span class="swatch" style={`color:${GROUP_COLORS.ai}`}>AI</span> and <span class="swatch" style={`color:${GROUP_COLORS.cv_pr}`}>Computer Vision &amp; PR</span> combine relatively broad reach with high concentration. A smaller share of their papers went uncited than in most subfields — {percent(ai.zero_share)} for AI and {percent(cvPr.zero_share)} for CV/PR — yet among cited papers their citations are among the most concentrated of the {subfields} subfields, with Ginis of {gini(ai.gini_cited_only!)} and {gini(cvPr.gini_cited_only!)}. Computer Graphics &amp; CAD has a similar Gini among cited papers ({gini(graphics.gini_cited_only!)}) but leaves far more papers uncited ({percent(graphics.zero_share)}).</p>
   </div>
 
+  <figure class="q3-window wide" aria-labelledby="q3-window-caption">
+    <div class="q3-window-grid">
+      <div class="q3-publication-year">
+        <span class="q3-window-label">Published</span>
+        <strong>{Q3_COHORT}</strong>
+        <span>Age 0 · excluded</span>
+      </div>
+      <div class="q3-observed-years">
+        <p class="q3-window-label">Citations counted · {Q3_WINDOW} complete calendar years</p>
+        <ol>
+          {observationYears.map(({ year, age }) => (
+            <li><strong>{year}</strong><span>Year {age}</span></li>
+          ))}
+        </ol>
+      </div>
+    </div>
+    <figcaption id="q3-window-caption">The same calendar window for every paper: publication-year citations are excluded. This is not each paper's first {Q3_WINDOW} years of life.</figcaption>
+  </figure>
+
   <figure class="chart wide" aria-labelledby="q3-caption">
     <div class="chart-canvas" id="q3-chart" role="img" aria-label={`Scatter plot of ${points.length} computer-science subfields for the ${Q3_COHORT} cohort. AI: ${percent(ai.zero_share)} uncited, cited-only Gini ${gini(ai.gini_cited_only!)}. Computer Vision and PR: ${percent(cvPr.zero_share)}, ${gini(cvPr.gini_cited_only!)}. Computer Graphics and CAD: ${percent(graphics.zero_share)}, ${gini(graphics.gini_cited_only!)}.`}>
       <noscript><p>The chart needs JavaScript. Every plotted value is in the table below.</p></noscript>
@@ -34,6 +64,34 @@ const ratio = (value: number | null) => (value === null ? "undefined" : tableRat
 
   <div class="column">
     <p class="qualification"><strong>Reading the window.</strong> Citations in the publication year itself are excluded. “Uncited” means no citations during calendar years {firstYear}–{lastYear}, not never cited. These are the same five calendar years for every paper, not each paper's first five years, and citations for {lastYear} may still be arriving. This compares subfields; it is not a pooled comparison of AI with the rest of computer science.</p>
+
+  </div>
+
+  <figure class="q3-top-shares" aria-labelledby="q3-top-heading q3-top-caption">
+    <h3 id="q3-top-heading">How much do the most-cited papers receive?</h3>
+    <p class="q3-top-scope">Papers published in {Q3_COHORT} · citations received {firstYear}–{lastYear}</p>
+    <div class="q3-top-panels">
+      {topSharePanels.map(({ label, color, row }) => (
+        <div class="q3-top-panel" style={`--group-color: ${color}`}>
+          <h4>{label}</h4>
+          <p class="q3-share-scale"><span>0%</span><span>Share of citations</span><span>100%</span></p>
+          <ul>
+            {topShareMetrics.map(({ label: cutoff, key }) => (
+              <li>
+                <div class="q3-bar-label"><span>{cutoff} of papers</span><strong>{row[key] === null ? "Undefined — no citations" : percent(row[key])}</strong></div>
+                {row[key] !== null && (
+                  <div class="q3-bar-track" aria-hidden="true"><div class="q3-bar-fill" style={`width: ${row[key] * 100}%`}></div></div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+    <figcaption id="q3-top-caption">Each bar shows the share of all citations in the window received by the most-cited 1%, 5%, or 10% of a subfield's papers. Cutoffs include all cohort papers, even uncited ones. The groups overlap: the top 1% is part of the top 5% and top 10%. Unlike the scatter's cited-only Gini, these cutoffs use all papers.</figcaption>
+  </figure>
+
+  <div class="column">
 
     <details>
       <summary>Detailed values, {Q3_COHORT} cohort, citations {firstYear}–{lastYear}</summary>
