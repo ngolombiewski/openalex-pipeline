@@ -3,8 +3,8 @@
  *
  * `parseSnapshot` is the only way snapshot data enters the site. It checks the
  * file boundary — required files, row shapes and types, nonempty relations,
- * recorded row counts and bounds, unique grain keys, and the rows the fixed
- * views need —
+ * recorded row counts and bounds, unique grain keys, the rows the fixed views
+ * need, and the full Q1 history the Q1 record claim reads —
  * and returns typed rows. It does not re-check gold's analytical invariants.
  *
  * Column lists and nullability mirror the enforced gold contracts and the
@@ -303,7 +303,9 @@ function parseMeta(raw: unknown): SnapshotMeta {
  * `snapshot.json`, a recorded row count that differs from the file, a recorded
  * bound that differs from its relation's extent (see `checkBounds`), a
  * partial-year flag that disagrees with the recorded partial year on any row,
- * or a row the fixed views need being absent. Other errors propagate.
+ * a row the fixed views need being absent, or a Q1 publication year in the
+ * recorded bounds lacking either variant (see `checkQ1History`). Other errors
+ * propagate.
  */
 export function parseSnapshot(files: RawSnapshotFiles): Snapshot {
   const meta = parseMeta(files[META_FILE]);
@@ -327,6 +329,7 @@ export function parseSnapshot(files: RawSnapshotFiles): Snapshot {
   };
   checkBounds(snapshot);
   selectQ1(snapshot);
+  checkQ1History(snapshot);
   selectQ2(snapshot);
   selectQ3(snapshot);
   return snapshot;
@@ -401,6 +404,27 @@ export function selectQ1(snapshot: Snapshot): AiShareRow[] {
     }
   }
   return view;
+}
+
+/**
+ * Q1 full history: both variants for every publication year from `year_min`
+ * through `year_max`, not only the plotted years. The Q1 record claim reads
+ * the whole history, so a publication year without a row is corruption; there
+ * is no exemption for a year with no source works.
+ */
+function checkQ1History(snapshot: Snapshot): void {
+  const { year_min, year_max } = snapshot.meta.bounds;
+  const present = new Set(snapshot.aiShare.map((r) => `${r.publication_year} × ${r.variant}`));
+  for (let year = year_min; year <= year_max; year++) {
+    for (const variant of VARIANTS) {
+      if (!present.has(`${year} × ${variant}`)) {
+        throw new SnapshotDataError(
+          "gold_ai_share_by_year.json",
+          `publication history ${year_min}..${year_max} is missing ${year} × ${variant}`,
+        );
+      }
+    }
+  }
 }
 
 /** Q2 view: every cited group for every citation year in bounds, ordered by year then group. */

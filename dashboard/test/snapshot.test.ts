@@ -245,6 +245,12 @@ describe("fixed views", () => {
     rejects(files, "gold_ai_share_by_year.json", /missing 1990 × broad/);
   });
 
+  test("Q1 pre-1980 history year missing a variant", () => {
+    const files = committed();
+    dropRows(files, "gold_ai_share_by_year", (r) => r.publication_year === 1955 && r.variant === "broad");
+    rejects(files, "gold_ai_share_by_year.json", /publication history 1950..2026 is missing 1955 × broad/);
+  });
+
   test("Q1 partial year that is not the last year", () => {
     const snapshot = parseSnapshot(committed());
     snapshot.meta.bounds.partial_year = 2025;

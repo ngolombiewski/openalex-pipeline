@@ -1,6 +1,6 @@
 ---
 import { CITED_GROUPS, selectQ2, type Snapshot } from "../data/snapshot.ts";
-import { count, percent, tableRatio } from "../format.ts";
+import { count, percent, scriptJson, tableRatio } from "../format.ts";
 import { GROUP_COLORS, GROUP_LABELS } from "../sections/groups.ts";
 import { q2Facts, q2Points } from "../sections/q2.ts";
 
@@ -97,7 +97,7 @@ const { firstYear, lastYear, firstMedian, lastMedian, lastShareLte5 } = q2Facts(
     </details>
   </div>
 
-  <script type="application/json" id="q2-data" set:html={JSON.stringify(points)} />
+  <script type="application/json" id="q2-data" set:html={scriptJson(points)} />
 </section>
 
 <script>

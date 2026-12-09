@@ -1,6 +1,6 @@
 ---
 import type { Snapshot } from "../data/snapshot.ts";
-import { count, percent, tableRatio } from "../format.ts";
+import { count, percent, scriptJson, tableRatio } from "../format.ts";
 import { COLORS } from "../palette.ts";
 import { VARIANT_LABELS, q1Facts, q1Points } from "../sections/q1.ts";
 
@@ -74,7 +74,7 @@ const { firstYear, latestComplete, partialYear, riseStart, latest, partial, stri
     </details>
   </div>
 
-  <script type="application/json" id="q1-data" set:html={JSON.stringify(points)} />
+  <script type="application/json" id="q1-data" set:html={scriptJson(points)} />
 </section>
 
 <script>

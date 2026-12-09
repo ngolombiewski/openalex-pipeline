@@ -163,9 +163,12 @@ file or invalid JSON fails the build as a bundler error rather than a
 
 Recorded bounds are reconciled with the data as the exporter reconciles them
 with dbt: each relation's year extent equals its recorded bounds, and every Q1
-row's partial-year flag matches the recorded partial year. The Q3 cell must
-contain every classified subfield that occurs in its relation, not only the
-labelled ones.
+row's partial-year flag matches the recorded partial year. Q1 must contain
+both variants for every publication year in its recorded bounds, not only the
+plotted years, because its record claim reads the full history; a publication
+year without a row is corruption, with no exemption for years without source
+works. The Q3 cell must contain every classified subfield that occurs in its
+relation, not only the labelled ones.
 
 Provenance fields are checked for presence and type only. Before Methods
 renders them, the build also checks their meaning: `exported_at` is a UTC
@@ -399,7 +402,9 @@ charts, with browser code limited to rendering, responsiveness, and useful
 inspection. The narrative and detail tables remain available if JavaScript is
 disabled. Bundle dependencies and assets with the site rather than loading
 chart libraries from third-party CDNs. Only ship data used by the page; the
-full four-relation snapshot remains in source control.
+full four-relation snapshot remains in source control. Chart data embedded in
+`<script type="application/json">` elements is serialized with every `<`
+escaped as `\u003c`, so no string value can close the element.
 
 Commit source, data, and lockfiles. Ignore `node_modules/` and `dist/`. Keep
 components and chart helpers specific to these three questions; no plugin

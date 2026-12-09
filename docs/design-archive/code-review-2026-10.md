@@ -1,5 +1,10 @@
 # Code and test review
 
+**Status: closed 2026-12-09.** R01–R03, R05, R08 and R09 were fixed; all other
+findings were accepted at project close. Dispositions and reasons are in
+`DECISIONS.md` §13. The text below is the review as written, kept for
+archaeology; its resume instructions no longer apply.
+
 ## Objective and working agreement
 
 Review all project-owned executable code, tests, and execution configuration for

@@ -1,6 +1,6 @@
 ---
 import { Q3_COHORT, Q3_WINDOW, selectQ3, type Snapshot } from "../data/snapshot.ts";
-import { count, gini, percent, tableRatio } from "../format.ts";
+import { count, gini, percent, scriptJson, tableRatio } from "../format.ts";
 import { GROUP_COLORS } from "../sections/groups.ts";
 import { q3Facts, q3Points } from "../sections/q3.ts";
 
@@ -133,7 +133,7 @@ const observationYears = Array.from({ length: Q3_WINDOW }, (_, i) => ({ year: fi
     </details>
   </div>
 
-  <script type="application/json" id="q3-data" set:html={JSON.stringify(points)} />
+  <script type="application/json" id="q3-data" set:html={scriptJson(points)} />
 </section>
 
 <script>

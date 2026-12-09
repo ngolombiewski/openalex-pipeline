@@ -492,3 +492,38 @@ frontend workflow, with no GCP authentication or pipeline execution. Review the
 complete local experience before the first public release instead of requiring
 one public deployment per question. Implementation still requires the user's
 signal.
+
+---
+
+## 13. Project close
+
+**Decided 2026-12-09: the project is complete as a portfolio piece.** The
+pipeline, warehouse, and static visual essay stay as built. Further work is
+maintenance, not extension.
+
+**No live dashboard.** Reconsidered at close and rejected again for the reasons
+in §12, plus two more. First, a live view would change little: the monthly
+refresh only touches the configured end year, and Q2/Q3 have fixed bounds that
+only a deliberate full refresh can move. Second, the build-time claim guards
+depend on frozen data. Live data would mean either dropping them or vaguer
+prose. Optional visual extensions (Q3 cohort trends, lifecycle heatmaps, Q1
+annotations) are also not pursued.
+
+**Code-review dispositions.** The October 2026 code review is archived at
+`docs/design-archive/code-review-2026-10.md` with its finding identifiers.
+
+<!-- prettier-ignore -->
+| Findings | Disposition |
+|---|---|
+| R01, R02, R03, R05 | Fixed before close |
+| R08, R09 | Fixed at close: Q1's full history is a required grid; embedded JSON is HTML-safe |
+| R04 | Accepted. Atomic replacement guarantees recovery from process interruption on a running host, not from host crash or power loss |
+| R06, R07 | Accepted. Staging keeps the freshest *eligible* version and does not assert nested JSON shapes. Revisit before any new extraction |
+| R10 | Accepted. Extraction is complete and no new extraction is planned. Revisit with R06/R07 |
+| R11 | Accepted. One landing root per corpus is a caller precondition; full-range orchestration still checks it |
+| O, P, T items | Accepted as recorded in the review. None changes a published result |
+
+**Legacy chart pipeline removed.** The CSV/SVG README charts and their renderers
+predated the dashboard and were a second, unchecked publication path. The
+committed dashboard snapshot is the only published data. Exploratory `scripts/`
+and `notebooks/` remain as experiments, not supported entry points.
