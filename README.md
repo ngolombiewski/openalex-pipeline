@@ -1,5 +1,8 @@
 # AI in computer-science research
 
+[![CI](https://github.com/ngolombiewski/openalex-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/ngolombiewski/openalex-pipeline/actions/workflows/ci.yml)
+[![Dashboard CI](https://github.com/ngolombiewski/openalex-pipeline/actions/workflows/dashboard-ci.yml/badge.svg)](https://github.com/ngolombiewski/openalex-pipeline/actions/workflows/dashboard-ci.yml)
+
 A data pipeline and visual essay exploring AI's place in **14.7 million
 computer-science works** from OpenAlex. The project follows the data from a
 paginated API through a tested analytical warehouse to a static website with
@@ -9,6 +12,8 @@ and how concentrated are those citations?
 **[Read the visual essay →](https://ngolombiewski.github.io/openalex-pipeline/)**
 
 Python · Polars · GCS · BigQuery · dbt · Dagster · Terraform · Astro · Observable Plot
+
+[![The citation-age section of the visual essay: three panels showing the median age of cited AI, CV/PR, and other CS work falling to five years between 2012 and 2025](docs/images/essay-citation-age.png)](https://ngolombiewski.github.io/openalex-pipeline/)
 
 ## What the data shows
 
@@ -86,6 +91,66 @@ no cloud credentials or running pipeline. They validate the data boundary and
 check that the snapshot still supports the authored claims. A new export that
 contradicts the story fails the build for content review. Website releases are
 manual and select a full commit SHA.
+
+## Retrospective
+
+The project is complete. These are the lessons I would carry into the next one.
+
+**What held up**
+
+- **Files as the only state.** OpenAlex's daily request limit interrupts
+  extraction, so a long backfill spans many runs. Resuming from completion
+  reports and cursor files needed no state database, and rebuilding manifests
+  from artifacts kept them from drifting.
+- **Writing contracts before tests, and tests before code.** Each layer has a
+  short written contract and typed corruption errors. That kept fixes local:
+  each code-review fix touched one module and its tests.
+- **Checking the published claims, not just the data.** The site's build fails
+  if a new snapshot no longer supports a sentence in the essay. Numbers and
+  prose cannot drift apart.
+- **Choosing the presentation for its audience.** The first plan was a
+  Streamlit app querying BigQuery on Cloud Run. Recognising that readers want a
+  fast, clear story, not a query tool, removed a serving stack and its costs.
+  The static essay is also the better piece of work.
+
+**What I would do differently**
+
+- **Decide the durability guarantee up front.** Atomic renames protect against
+  an interrupted process but not against power loss, which also needs
+  directory fsyncs. I accepted the narrower guarantee late instead of choosing
+  it at the start.
+- **Validate nested JSON where it is parsed.** Bronze deliberately stores nested
+  fields as strings. Staging parses them but does not yet reject a wrong shape,
+  which would show up as missing data rather than an error.
+- **Settle deduplication semantics early.** "Keep the freshest version, then
+  filter" and "filter, then keep the freshest eligible version" differ when a
+  work is retracted between extractions. The second is implemented; it should
+  have been an explicit, tested decision from the start.
+- **Test interruption across real boundaries.** A green suite missed a
+  credential leak in retry logs and a few validation gaps. A structured code
+  review found them. Tests that interrupt real file and cloud operations would
+  have caught more of these sooner.
+- **Archive the source if results must be reproducible.** OpenAlex keeps a
+  rolling window of annual citation counts, so older cohorts may not be
+  rebuildable later. The committed aggregates preserve the results, not the
+  inputs.
+
+Design rationale and rejected alternatives are in [DECISIONS.md](DECISIONS.md);
+the architecture and inter-layer contracts are in [OVERVIEW.md](OVERVIEW.md).
+
+## Repository map
+
+<!-- prettier-ignore -->
+| Path | Contents |
+|---|---|
+| [`src/openalex_pipeline/`](src/openalex_pipeline/) | Extraction, bronze, upload, and Dagster orchestration |
+| [`dbt/`](dbt/) | Staging, silver, and gold models with unit and data tests |
+| [`terraform/`](terraform/) | Bucket, datasets, external table, and IAM |
+| [`dashboard/`](dashboard/) | Astro visual essay and its committed data snapshot |
+| [`tools/`](tools/) | Snapshot exporter and a context-size utility |
+| [`tests/`](tests/) | Python test suite |
+| [`docs/`](docs/) | Dashboard spec, archived designs, and reference material |
+| [`scripts/`](scripts/), [`notebooks/`](notebooks/) | Early exploration; not supported entry points |
 
 ## Run locally
 
@@ -208,3 +273,8 @@ Operational freshness uses file and object timestamps rather than content
 hashes, and there is no transaction spanning all years and warehouse tables.
 The pipeline supports resumption and diagnoses inconsistent states; some
 interrupted writes still require investigation.
+
+## License
+
+The code is available under the [MIT License](LICENSE). OpenAlex data is
+released under CC0.
