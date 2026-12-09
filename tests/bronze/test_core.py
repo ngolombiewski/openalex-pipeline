@@ -1,4 +1,4 @@
-"""Tests for bronze.core: classify_year, ingest_year, write_empty_year.
+"""Tests for bronze.core: classify_year, ingest_year.
 
 Covers the core series: year classification, single-year ingestion, schema
 enforcement, duplicate/count diagnostics, and the empty-year path.
@@ -16,7 +16,6 @@ from openalex_pipeline.bronze.core import (
     assert_query_homogeneity,
     classify_year,
     ingest_year,
-    write_empty_year,
 )
 from openalex_pipeline.bronze.errors import CorruptedState, IntegrityError
 from openalex_pipeline.bronze.schema import BRONZE_SCHEMA
@@ -365,18 +364,6 @@ def test_empty_single_page_requires_first_page_name(extract_root, bronze_root, n
         ingest_year(extract_root, bronze_root, 2002)
 
     assert not (bronze_root / "2002.parquet").exists()
-    assert tmp_files(bronze_root) == []
-
-
-def test_write_empty_year_directly(extract_root, bronze_root):
-    # C18
-    path = write_empty_year(bronze_root, 2002)
-
-    assert path == (bronze_root / "2002.parquet")
-    frame = pl.read_parquet(path)
-    assert frame.height == 0
-    assert list(frame.columns) == list(BRONZE_SCHEMA.keys())
-    assert frame.schema == pl.Schema(BRONZE_SCHEMA)
     assert tmp_files(bronze_root) == []
 
 

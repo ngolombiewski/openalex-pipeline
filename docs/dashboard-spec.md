@@ -35,11 +35,12 @@ Local development, tests, builds, and publication consume committed files and
 need no GCP credentials or running pipeline. Optional chart interactions run
 in the browser. Data and narrative change only through a reviewed release.
 
-The first version includes one reading page, three primary charts, detail
-tables, methods, snapshot provenance, and a repository link. It has no live
-queries, refresh timers, authentication, saved state, analytics, server-side
-functions, containers, dashboard Terraform, or dashboard-specific spend guards.
-There is no React dependency, CSS framework, or browser database engine.
+The first version includes one reading page, one primary figure per question,
+detail tables, methods, snapshot provenance, and a repository link. It has no
+live queries, refresh timers, authentication, saved state, analytics,
+server-side functions, containers, dashboard Terraform, or dashboard-specific
+spend guards. There is no React dependency, CSS framework, or browser database
+engine.
 
 ## 3. Reading experience
 

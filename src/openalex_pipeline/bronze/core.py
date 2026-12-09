@@ -213,17 +213,6 @@ def ingest_year(extract_root: Path, bronze_root: Path, year: int) -> YearIngestR
     )
 
 
-def write_empty_year(bronze_root: Path, year: int) -> Path:
-    """Write an empty {year}.parquet carrying the full 21-column BRONZE_SCHEMA.
-
-    Used for a zero-result extraction year. Atomic (tmp + rename). Returns the
-    written path.
-    """
-    path = _bronze_parquet_path(bronze_root, year)
-    _atomic_write_parquet(pl.DataFrame(schema=BRONZE_SCHEMA), path)
-    return path
-
-
 # --- Internal helpers -------------------------------------------------------
 
 

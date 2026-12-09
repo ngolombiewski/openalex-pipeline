@@ -3,7 +3,7 @@
 Derived afresh from executable source, configuration, and tests in `src/`,
 `tests/`, `dbt/`, `terraform/`, `tools/`, `dashboard/`, and `.github/workflows/`,
 plus the root runtime configuration.
-Source commit: `77ede118d9a242a9cd5213176eca1ffd810bf78f`.
+Source commit: `c6542bd9fee9a0543843fb97668294416ccf0771`.
 
 ## What This Is
 
@@ -83,7 +83,8 @@ tables; staging is the boundary after which JSON and dates are already parsed.
   time, bounds, row counts, and an explicitly supplied pipeline revision.
 - **Dashboard (`dashboard/`):** validate the committed snapshot at build time,
   select fixed analytical views, check the authored claims, and render a single
-  page with three Observable Plot charts, detail tables, methods, and provenance.
+  page with five Observable Plot charts (Q1's line chart, three Q2 panels, and
+  Q3's scatter), two static Q3 figures, detail tables, methods, and provenance.
   Astro emits static assets; browser code draws responsive charts from selected
   display data. No warehouse connection or application server is needed.
 - **Infrastructure (`terraform/`):** define the EU bronze bucket, raw and
@@ -97,29 +98,37 @@ tables; staging is the boundary after which JSON and dates are already parsed.
 records query identity and the first API count. Identity excludes the API key
 and cursor. `_YEAR_REPORT.json` is the completion signal and takes precedence
 over stale cursor state. Existing query identity must match the requested query.
-Recognized invalid file combinations raise typed corruption errors.
+Recognized invalid file combinations raise typed corruption errors. Resume
+documents must be JSON objects; `_CURSOR.json` requires an explicit cursor
+(string or null) and a positive integer `next_page`. Undecodable content is
+corruption; filesystem read errors propagate.
 
 Each page is written through a temporary file and atomic replacement before
 `_CURSOR.json` advances, so an interrupted update can replay the same page.
-A null cursor without a report means finalization is still owed. Finalization
-counts persisted records and records any difference from the first API count
-without rejecting completion. A zero-result year contains one empty page;
-trailing empty pages are omitted. An empty page with a live cursor raises
+An explicit null cursor without a report means finalization is still owed.
+Finalization counts persisted records and records any difference from the first
+API count without rejecting completion. A zero-result year contains one empty
+page; trailing empty pages are omitted. An empty page with a live cursor raises
 before writing.
 
 The connector uses a 30-second timeout and five total attempts with exponential
 backoff for connection failures, timeouts, 403, and server failures. HTTP 429
 ends the runner cleanly with a partial report. Other diagnosed failures raise
-specific exceptions; unexpected errors propagate.
+specific exceptions; unexpected errors propagate. Diagnostics for known failures
+carry only error categories, HTTP statuses, and retry counts; logs and exception
+chains omit request URLs, cursors, response bodies, and original exception
+messages, which may echo the API key.
 
 **Extraction to bronze.** When ingestion is needed, a completion report without
-pages is corrupt, as is an empty page in a multi-page shard. Completed reports in scope must agree on
-query identity after masking their publication-year clause. Existing year
-Parquet files skip ingestion; new files are written through temporary files and
-rename. Bronze retains duplicates for staging to resolve. Its manifest rebuild
+pages is corrupt. A zero-byte page is valid only as a shard's sole
+`page-0001.jsonl`. Completed reports in scope must agree on query identity after
+masking their publication-year clause. Existing year Parquet files skip
+ingestion; new files are written through temporary files and rename. Bronze
+retains duplicates for staging to resolve. Its manifest rebuild
 rereads Parquet IDs, derives row and duplicate counts, and reasserts
 `records_fetched == bronze_row_count` wherever an extraction report exists.
-A zero-result shard produces a zero-row Parquet with the full schema.
+A zero-result shard passes the same null-ID and count checks before it produces
+a zero-row Parquet with the full schema.
 
 **Bronze to warehouse.** The ordered 21-column bronze schema must match the
 Terraform external-table schema except for `publication_year`, which Hive
@@ -140,7 +149,10 @@ uploads, not deleted by invalidation.
 Convergence requires no pending invalidation, complete query-matching extraction
 for every configured year, local Parquet, and GCS objects at least as fresh as
 those files. The warehouse sensor then requires an upload manifest with the
-pinned schema, exactly one row per configured year, and non-null upload times.
+pinned schema, exactly one row per configured year, and non-null upload times
+equal to each year's live GCS update time. It lists objects, checks convergence,
+and reconciles the manifest under one shared local-data lock; a disagreeing
+manifest raises rather than establishing freshness.
 A missing dbt relation or a newest upload newer than the oldest model table
 makes the warehouse stale. Views participate only in existence checks; missing
 table timestamps and unsupported materializations raise.
@@ -181,7 +193,9 @@ assembled directory. This is not a transaction across warehouse tables.
 nullability, grain uniqueness, nonempty relations, recorded counts and bounds,
 and completeness of the fixed views. Those views are Q1 from 1980, Q2 across
 its recorded citation years, and Q3's classified subfields for the 2020 cohort
-at age 5 (citations in 2021–2025). Raw relations remain in build-time imports.
+at age 5 (citations in 2021–2025). Q1 must also hold both variants for every
+publication year in the recorded bounds, which its record claim reads. Raw
+relations remain in build-time imports.
 Known boundary failures raise `SnapshotDataError`; missing or malformed JSON
 fails earlier in the bundler.
 
@@ -189,9 +203,13 @@ Section functions also check the claims used in their prose: Q1's trough, rise,
 and complete-year record comparisons; Q2's falling and converging median ages;
 and Q3's relative reach and concentration comparisons. Unsupported claims stop
 the build for content review. The page formats published measures rather than
-recomputing them. Undefined Q3 scatter values remain in tables but are omitted
-from the chart with an omission count. Provenance rendering requires UTC export
-time and fully qualified production source-table names.
+recomputing them. Q2 panels show each group's median with its published p25–p75
+band on scales shared across panels. Q3 adds a static observation-window
+timeline and static top-1/5/10% share bars for AI and CV/PR. Undefined Q3
+scatter values remain in tables but are omitted from the chart with an omission
+count; undefined top shares are labeled without a bar. Embedded chart JSON
+escapes every `<`. Provenance rendering requires UTC export time and fully
+qualified production source-table names.
 
 ## Execution & Verification
 
@@ -234,21 +252,22 @@ Python CI installs locked dependencies, runs Ruff lint/format checks, Pyright,
 and pytest, then dbt dependency installation, parsing, and Dagster definitions
 validation. It uses a placeholder GCP project without cloud authentication.
 Tests exercise state transitions, schema mirrors, corruption, idempotence,
-locks, invalidation interruptions, cloud metadata, sensor decisions, and snapshot
-export. dbt fixture unit tests and warehouse data tests run during `dbt build`;
-they cover classification, weighted ages, concentration calculations, output
-grids, reconciliation, and metric identities. Some source-quality checks warn
-rather than fail, including missing subfields and negative citation ages.
+locks, invalidation interruptions, cloud metadata, manifest reconciliation,
+sensor decisions, diagnostic redaction, and snapshot export. dbt fixture unit
+tests and warehouse data tests run during `dbt build`; they cover
+classification, weighted ages, concentration calculations, output grids,
+reconciliation, and metric identities. Some source-quality checks warn rather
+than fail, including missing subfields and negative citation ages.
 
 The dashboard pins Node in `.node-version` and npm dependencies in its lockfile.
 From `dashboard/`, `npm ci`, `npm run check`, `npm test`, and `npm run build`
 need no pipeline credentials. Tests cover the snapshot boundary, provenance,
-claim failures and thresholds, chart/table agreement, and formatting. Dashboard
-CI runs these checks for relevant changes. The Pages workflow is dispatched
-manually with a full commit SHA, checks and builds that commit, then deploys its
-static artifact. Neither CI workflow exports warehouse data. These are
-verification entry points, not evidence of a live deployment or a test run
-during this documentation refresh.
+claim failures and thresholds, chart/table agreement, shared Q2 scales,
+formatting, and embedded-JSON escaping. Dashboard CI runs these checks for
+relevant changes. The Pages workflow is dispatched manually with a full commit
+SHA, checks and builds that commit, then deploys its static artifact. Neither CI
+workflow exports warehouse data. These are verification entry points, not
+evidence of a live deployment or a test run during this documentation refresh.
 
 ## Architectural Constraints
 
